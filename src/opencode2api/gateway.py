@@ -180,6 +180,10 @@ class Gateway:
                 """
                 nonlocal session_id
                 for attempt in range(3):
+                    if client.credential.expired and client.credential.refresh_token:
+                        log.info("credential expired, refreshing via oauth")
+                        if await client.credential.refresh():
+                            log.info("credential refreshed (access %s...)", client.credential.access_token[:12])
                     resp = await client.chat(
                         model=model_id,
                         messages=wire_messages,
@@ -193,6 +197,9 @@ class Gateway:
                         if fresh and fresh.access_token != client.credential.access_token:
                             log.info("credential refreshed from db")
                             client.credential = fresh
+                            continue
+                        if client.credential.refresh_token and await client.credential.refresh():
+                            log.info("credential refreshed via oauth after 401")
                             continue
                     if resp.status_code < 400:
                         return resp, None

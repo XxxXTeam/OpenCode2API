@@ -20,7 +20,7 @@ import os
 import shutil
 import sqlite3
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_DB = Path.home() / ".local" / "share" / "opencode" / "opencode.db"
@@ -34,10 +34,74 @@ class Credential:
     project_id: str | None = None
     email: str | None = None
     expires: int | None = None  # unix ms
+    refresh_token: str | None = None
+    server: str = "https://opencode.ai/console"
+    record_id: str | None = None
+    db_path: Path | None = None
+    _raw_value: dict | None = field(default=None, repr=False, compare=False)
 
     @property
     def expired(self) -> bool:
         return self.expires is not None and self.expires < _now_ms() + 60_000
+
+    async def refresh(self) -> bool:
+        """OAuth refresh per the device flow (official client does the same):
+
+        POST {server}/auth/device/token
+          {grant_type:"refresh_token", refresh_token, client_id:"opencode-cli"}
+
+        On success the new credential is written back to the db row so a
+        co-running opencode client stays consistent (the refresh rotates
+        the refresh token).
+        """
+        if not self.refresh_token:
+            return False
+        url = self.server.rstrip("/") + "/auth/device/token"
+        import httpx
+
+        async with httpx.AsyncClient(timeout=30) as c:
+            r = await c.post(
+                url,
+                json={
+                    "grant_type": "refresh_token",
+                    "refresh_token": self.refresh_token,
+                    "client_id": "opencode-cli",
+                },
+            )
+        if r.status_code != 200:
+            return False
+        j = r.json()
+        self.access_token = j["access_token"]
+        self.refresh_token = j.get("refresh_token") or self.refresh_token
+        self.expires = _now_ms() + int(j.get("expires_in", 3600)) * 1000
+        self.org_id = j.get("org_id") or self.org_id
+        self.save()
+        return True
+
+    def save(self) -> None:
+        """Write the refreshed credential back to the opencode db."""
+        if not (self.record_id and self.db_path and self.db_path.exists()):
+            return
+        value = dict(self._raw_value or {})
+        value.update(
+            {
+                "type": "oauth",
+                "methodID": "device",
+                "refresh": self.refresh_token,
+                "access": self.access_token,
+                "expires": self.expires,
+                "metadata": {**(value.get("metadata") or {}), "server": self.server, "orgID": self.org_id},
+            }
+        )
+        con = sqlite3.connect(self.db_path, timeout=5)
+        try:
+            con.execute(
+                "UPDATE credential SET value=?, time_updated=? WHERE id=?",
+                (json.dumps(value), _now_ms(), self.record_id),
+            )
+            con.commit()
+        finally:
+            con.close()
 
 
 def _now_ms() -> int:
@@ -66,7 +130,7 @@ def _read_db_credential(db_path: Path) -> Credential | None:
             pass
         try:
             row = con.execute(
-                "SELECT value FROM credential "
+                "SELECT id, value FROM credential "
                 "WHERE integration_id='opencode' AND active=1 "
                 "ORDER BY time_updated DESC LIMIT 1"
             ).fetchone()
@@ -75,7 +139,7 @@ def _read_db_credential(db_path: Path) -> Credential | None:
             con.close()
     if not row:
         return None
-    v = json.loads(row[0])
+    v = json.loads(row[1])
     meta = v.get("metadata") or {}
     return Credential(
         access_token=v["access"],
@@ -83,6 +147,11 @@ def _read_db_credential(db_path: Path) -> Credential | None:
         project_id=proj[0] if proj else None,
         email=meta.get("email"),
         expires=v.get("expires"),
+        refresh_token=v.get("refresh"),
+        server=meta.get("server") or "https://opencode.ai/console",
+        record_id=row[0],
+        db_path=db_path,
+        _raw_value=v,
     )
 
 

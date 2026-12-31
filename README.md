@@ -58,6 +58,9 @@ r = c.chat.completions.create(
 - 官方 11 工具定义(`--lite-tools` 可退化)
 - **合法 session ID**:`ses_` + `(~(ms*0x1000+counter) mod 2^48)` 的 12 位 hex
   + 14 位 base62,按官方 `identifier.ts` 算法铸造,并按会话粘滞
+- **凭证自动刷新**:过期或上游 401 时先重读 db(桌面端可能已刷新),否则按官方
+  device flow 调 `POST {server}/auth/device/token` 刷新,并回写 db 行保持与
+  桌面端一致(refresh 会轮换 rt,不回写会把桌面端刷挂)
 
 门禁全条件二分记录在 provider-protocol.md §4。
 
@@ -73,7 +76,7 @@ uv run python scripts/stability.py 6           # 多轮非流式
 ```
 src/opencode2api/
 ├── __init__.py        CLI 入口
-├── credentials.py     opencode.db 凭证读取(拷贝避开写锁)+ env 覆盖
+├── credentials.py     opencode.db 凭证读取(拷贝避开写锁)+ env 覆盖 + OAuth 刷新回写
 ├── provider.py        官方协议客户端:头铸造、ses_ ID、gzip、SSE 解码
 ├── system_prompt.py   官方 system prompt 组装(骨架+skills+date+env)
 ├── assets.py          抓包切片:静态 prompt 骨架 + 11 官方工具
