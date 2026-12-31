@@ -1,0 +1,81 @@
+# opencode2api
+
+纯协议的 **OpenAI 兼容 AI 网关**:直接复刻 OpenCode 官方客户端发往
+`opencode.ai/inference` 的请求,把 OpenCode 的推理额度变成标准
+`/v1/chat/completions` 接口。运行期不依赖 opencode 安装 — 唯一用途是从
+opencode 本地数据库读取 OAuth 凭证(也可用环境变量直接给)。
+
+协议细节、门禁条件、session ID 算法见 [docs/provider-protocol.md](docs/provider-protocol.md)。
+
+## 运行
+
+```bash
+uv sync
+uv run opencode2api --port 8310
+```
+
+客户端:
+
+```python
+from openai import OpenAI
+c = OpenAI(base_url="http://127.0.0.1:8310/v1", api_key="x")
+r = c.chat.completions.create(
+    model="deepseek-v4.1-flash-free",
+    messages=[{"role": "user", "content": "hello"}],
+)
+```
+
+## 参数
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `--host/--port` | 127.0.0.1:8310 | 监听地址 |
+| `--base-url` | `https://opencode.ai/inference/openai/v1` | 上游 |
+| `--db` | `~/.local/share/opencode/opencode.db` | 凭证来源 |
+| `--directory` | cwd | 写入 `<env>` 的工作目录 |
+| `--user-agent` | `opencode/latest/2.7.0/cli` | 客户端 UA(门禁校验) |
+| `--lite-tools` | off | 只发门禁所需的最小 `read` 工具,替代 11 个官方工具 |
+
+环境变量覆盖凭证:`OPENCODE2API_ACCESS_TOKEN` + `OPENCODE2API_ORG_ID`
+(可选 `OPENCODE2API_PROJECT_ID`、`OPENCODE2API_DB`)。
+
+## 端点
+
+- `GET /v1/models` — 上游模型列表(60+,含 free/paid)
+- `POST /v1/chat/completions` — 流式 + 非流式;`reasoning_content` 透传;
+  工具调用透传为 OpenAI `tool_calls`(网关不执行工具,由客户端决定)
+- `GET /healthz`
+
+模型名接受 `deepseek-v4.1-flash-free` 或 `opencode/deepseek-v4.1-flash-free`。
+
+## 与官方的对齐(避免封控)
+
+每个请求都按官方客户端的形状铸造:
+
+- 全部官方头:`x-opencode-client/org-id/project/session*`、`traceparent`、`b3`、
+  gzip body、`opencode/latest/<version>/cli` UA
+- 官方 system prompt(抓包切片)+ 每请求重建的 `<env>` 块与日期
+- 官方 11 工具定义(`--lite-tools` 可退化)
+- **合法 session ID**:`ses_` + `(~(ms*0x1000+counter) mod 2^48)` 的 12 位 hex
+  + 14 位 base62,按官方 `identifier.ts` 算法铸造,并按会话粘滞
+
+门禁全条件二分记录在 provider-protocol.md §4。
+
+## 测试
+
+```bash
+uv run python scripts/stability.py 10 stream   # 多轮流式稳定性
+uv run python scripts/stability.py 6           # 多轮非流式
+```
+
+## 结构
+
+```
+src/opencode2api/
+├── __init__.py        CLI 入口
+├── credentials.py     opencode.db 凭证读取(拷贝避开写锁)+ env 覆盖
+├── provider.py        官方协议客户端:头铸造、ses_ ID、gzip、SSE 解码
+├── system_prompt.py   官方 system prompt 组装(骨架+skills+date+env)
+├── assets.py          抓包切片:静态 prompt 骨架 + 11 官方工具
+└── gateway.py         FastAPI OpenAI 兼容层
+```
