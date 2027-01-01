@@ -39,12 +39,13 @@ class Credential:
     record_id: str | None = None
     db_path: Path | None = None
     _raw_value: dict | None = field(default=None, repr=False, compare=False)
+    _transport: object | None = field(default=None, repr=False, compare=False)  # test seam
 
     @property
     def expired(self) -> bool:
         return self.expires is not None and self.expires < _now_ms() + 60_000
 
-    async def refresh(self) -> bool:
+    async def refresh(self, transport: httpx.AsyncBaseTransport | None = None) -> bool:
         """OAuth refresh per the device flow (official client does the same):
 
         POST {server}/auth/device/token
@@ -56,10 +57,12 @@ class Credential:
         """
         if not self.refresh_token:
             return False
+        if transport is not None:
+            self._transport = transport
         url = self.server.rstrip("/") + "/auth/device/token"
         import httpx
 
-        async with httpx.AsyncClient(timeout=30) as c:
+        async with httpx.AsyncClient(timeout=30, transport=self._transport) as c:
             r = await c.post(
                 url,
                 json={

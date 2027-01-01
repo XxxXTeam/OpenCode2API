@@ -8,3 +8,7 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Test tooling caches
+.hypothesis/
+.pytest_cache/

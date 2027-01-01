@@ -92,6 +92,9 @@ _B62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 _last_time = 0
 _counter = 0
 
+# protocol-shaped keys a forwarded `extra` dict must not overwrite
+_PROTECTED_KEYS = frozenset({"model", "messages", "tools", "stream", "stream_options"})
+
 
 class InferenceClient:
     def __init__(
@@ -104,6 +107,7 @@ class InferenceClient:
         directory: str = ".",
         full_tools: bool = True,
         timeout: float = 900.0,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.credential = credential
         self.base_url = base_url.rstrip("/")
@@ -112,6 +116,7 @@ class InferenceClient:
         self.directory = directory
         self.tools: list[dict] = json.loads(TOOLS_JSON) if full_tools else MINIMAL_READ_TOOL
         self.timeout = timeout
+        self.transport = transport
 
     def _headers(self, session_id: str) -> dict[str, str]:
         trace = secrets.token_hex(16)
@@ -134,7 +139,7 @@ class InferenceClient:
         return h
 
     async def models(self) -> list[dict]:
-        async with httpx.AsyncClient(timeout=30) as c:
+        async with httpx.AsyncClient(timeout=30, transport=self.transport) as c:
             r = await c.get(
                 f"{self.base_url}/models",
                 headers={
@@ -166,13 +171,16 @@ class InferenceClient:
         if max_completion_tokens:
             body["max_completion_tokens"] = max_completion_tokens
         if extra:
-            body.update(extra)
+            # never let a forwarded client key clobber the protocol shape
+            body.update({k: v for k, v in extra.items() if k not in _PROTECTED_KEYS})
         dump = os.environ.get("OPENCODE2API_DUMP_BODY")
         if dump:
             import pathlib
 
             pathlib.Path(dump).write_text(json.dumps(body, ensure_ascii=False, indent=1))
-        client = httpx.AsyncClient(timeout=httpx.Timeout(self.timeout, connect=15.0))
+        client = httpx.AsyncClient(
+            timeout=httpx.Timeout(self.timeout, connect=15.0), transport=self.transport
+        )
         req = client.build_request(
             "POST",
             f"{self.base_url}/chat/completions",
@@ -188,8 +196,10 @@ class InferenceClient:
         buf: list[str] = []
         async for line in response.aiter_lines():
             line = line.rstrip("\r")
-            if line.startswith("data: "):
-                buf.append(line[6:])
+            if line.startswith("data:"):
+                # SSE spec: one optional leading space after the colon
+                payload = line[5:]
+                buf.append(payload[1:] if payload.startswith(" ") else payload)
             elif line == "" and buf:
                 raw = "\n".join(buf)
                 buf.clear()
@@ -200,10 +210,18 @@ class InferenceClient:
                 except json.JSONDecodeError:
                     continue
         if buf:
-            for raw in buf:
-                if raw.strip() == "[DONE]":
+            seg: list[str] = []
+            for line in buf:
+                if line.strip() == "[DONE]":
+                    if seg:
+                        try:
+                            yield json.loads("\n".join(seg))
+                        except json.JSONDecodeError:
+                            pass
                     return
+                seg.append(line)
+            if seg:
                 try:
-                    yield json.loads(raw)
+                    yield json.loads("\n".join(seg))
                 except json.JSONDecodeError:
-                    continue
+                    pass

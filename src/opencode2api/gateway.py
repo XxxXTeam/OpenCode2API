@@ -147,8 +147,19 @@ class Gateway:
         @api.post("/v1/chat/completions")
         async def chat(request: Request):
             body: dict[str, Any] = await request.json()
+            model_raw = body.get("model") or ""
             messages = body.get("messages") or []
-            model_id = normalize_model(body.get("model") or "")
+            if not isinstance(model_raw, str) or not isinstance(messages, list):
+                return JSONResponse(
+                    {
+                        "error": {
+                            "message": "model must be a string and messages must be a list",
+                            "type": "invalid_request_error",
+                        }
+                    },
+                    status_code=400,
+                )
+            model_id = normalize_model(model_raw)
             stream = bool(body.get("stream"))
             mct = body.get("max_completion_tokens") or body.get("max_tokens")
             extra = {
@@ -227,12 +238,13 @@ class Gateway:
                 return await self._non_stream(opened[0], chunk_id, model_id)
 
             async def gen() -> AsyncIterator[str]:
-                resp, err = await open_upstream()
-                if err is not None:
-                    _, status, text = err
+                opened = await open_upstream()
+                if opened[1] is not None:
+                    _, status, text = opened
                     yield _sse({"error": _upstream_error(status, text)})
                     yield "data: [DONE]\n\n"
                     return
+                resp = opened[0]
                 try:
                     async for chunk in client.sse_events(resp):
                         out = _translate_chunk(chunk, chunk_id, model_id)
@@ -307,15 +319,16 @@ class Gateway:
 def _upstream_error(status: int, text: str) -> dict:
     try:
         j = json.loads(text)
+    except json.JSONDecodeError:
+        j = None
+    if isinstance(j, dict):
         err = j.get("error") or j
         if isinstance(err, dict):
             return {
                 "message": err.get("message") or text[:500],
-                "type": err.get("type", "upstream_error"),
+                "type": err.get("type") or "upstream_error",
                 "code": err.get("type"),
             }
-    except json.JSONDecodeError:
-        pass
     return {"message": text[:500] or f"upstream {status}", "type": "upstream_error"}
 
 
@@ -350,4 +363,8 @@ def _translate_chunk(chunk: dict, chunk_id: str, model: str) -> dict | None:
 
 
 def _sse(obj: dict) -> str:
-    return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
+    raw = json.dumps(obj, ensure_ascii=False)
+    # httpx/line splitters also break on these three; escape them so a chunk
+    # never splits mid-event on the wire (they are legal JSON string chars).
+    raw = raw.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029").replace("\x85", "\\u0085")
+    return f"data: {raw}\n\n"

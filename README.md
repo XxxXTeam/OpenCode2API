@@ -67,9 +67,14 @@ r = c.chat.completions.create(
 ## 测试
 
 ```bash
-uv run python scripts/stability.py 10 stream   # 多轮流式稳定性
-uv run python scripts/stability.py 6           # 多轮非流式
+uv run pytest tests/ -q                     # 163 个属性测试(全离线,~2s)
+uv run python scripts/stability.py 10 stream   # 多轮流式稳定性(活体)
+uv run python scripts/stability.py 6           # 多轮非流式(活体)
 ```
+
+属性测试冻结了每个修过的 bug,`tests/gate_rules.py` 把服务端门禁六条件本地
+再编码;全部隐含规矩的裁定(proven/反例/assumption)见
+[docs/implicit-rules.md](docs/implicit-rules.md)。
 
 ## 结构
 
@@ -81,4 +86,6 @@ src/opencode2api/
 ├── system_prompt.py   官方 system prompt 组装(骨架+skills+date+env)
 ├── assets.py          抓包切片:静态 prompt 骨架 + 11 官方工具
 └── gateway.py         FastAPI OpenAI 兼容层
+
+tests/                 属性测试(pytest + hypothesis,全离线 MockTransport)
 ```
