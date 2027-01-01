@@ -21,8 +21,8 @@ POST https://opencode.ai/inference/openai/v1/chat/completions
   Content-Encoding: gzip
   User-Agent: opencode/latest/2.7.0/cli
   x-opencode-client: cli
-  x-opencode-org-id: org_01M40KPFTR0AZM4Q1AY99XTHHM
-  x-opencode-project: c4179f511f34e42e5cc9608acba3b3471b0567f5
+  x-opencode-org-id: org_<ULID>
+  x-opencode-project: <40-hex>
   x-opencode-session: ses_<12hex><14base62>
   x-opencode-session-id: ses_...
   x-session-affinity: ses_...

@@ -72,7 +72,7 @@ Per-request location resolution order (from the server middleware):
    ignored when `parentID` is set).
 2. Query parameter `location[directory]=/abs/path` (deepObject style; used by
    location-scoped endpoints such as form/shell lists).
-3. Header `x-opencode-directory: <URI-encoded absolute path>` (e.g. `%2Fhome%2Fmaple`).
+3. Header `x-opencode-directory: <URI-encoded absolute path>` (e.g. `%2Fhome%2Fyou`).
 4. Otherwise: session's own location (endpoints with a sessionID), or the
    server's default location.
 
@@ -137,7 +137,7 @@ Response ✔: `{"data": <Session.Info>}`.
   "metadata": {},
   "permissions": [],
   "revert": {...},
-  "location": {"directory": "/home/maple"}
+  "location": {"directory": "/home/you"}
 }
 ```
 Required: `id, projectID, cost, tokens, time, location`.
@@ -298,7 +298,7 @@ compaction | idle`. Items still in the inbox are excluded. Response:
   "created": 1798755210902,     // epoch ms
   "metadata": {...},            // optional
   "type": "session.text.delta", // event name
-  "location": {"directory": "/home/maple"},   // optional; present for most session events
+  "location": {"directory": "/home/you"},   // optional; present for most session events
   "data": { ... },              // payload per type (below)
   "durable": {                  // optional; absent on high-frequency deltas
     "aggregateID": "<ses_id>",  // = sessionID
