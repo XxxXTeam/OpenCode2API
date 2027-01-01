@@ -115,6 +115,7 @@ def test_db_roundtrip_all_fields(tmp_path):
     )
     cred = load_credential(db_path=db)
     assert cred is not None
+    assert cred is not None
     assert cred.access_token == "st_a"
     assert cred.refresh_token == "rt_a"
     assert cred.expires == 1234567890123
@@ -154,6 +155,7 @@ def test_db_two_rows_newest_time_updated_wins(tmp_path, second_ts):
     write_db(db, access="st_base", record_id="row_base")  # time_updated=1
     insert_row(db, "row_other", access="st_other", time_updated=second_ts)
     cred = load_credential(db_path=db)
+    assert cred is not None
     winner = "st_other" if second_ts > 1 else "st_base"
     assert cred is not None and cred.access_token == winner
 
@@ -167,6 +169,7 @@ def test_env_override_beats_db(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENCODE2API_ORG_ID", "org_env")
     monkeypatch.setenv("OPENCODE2API_PROJECT_ID", "prj_env")
     cred = load_credential(db_path=db)
+    assert cred is not None
     assert cred.access_token == "st_env"
     assert cred.org_id == "org_env"
     assert cred.project_id == "prj_env"
@@ -183,6 +186,7 @@ def test_env_token_without_org_falls_back_to_db(tmp_path, monkeypatch):
     write_db(db, access="st_db", org_id="org_db")
     monkeypatch.setenv("OPENCODE2API_ACCESS_TOKEN", "st_env")
     cred = load_credential(db_path=db)
+    assert cred is not None
     assert cred.access_token == "st_db"
     assert cred.org_id == "org_db"
 
@@ -239,6 +243,7 @@ async def test_refresh_success_updates_fields_and_wire_format():
     assert cred.access_token == "st_new"
     assert cred.refresh_token == "rt_new"
     assert cred.org_id == "org_new"
+    assert cred.expires is not None
     assert before + 7_200_000 <= cred.expires <= after + 7_200_000
     assert len(state) == 1
     assert state[0]["url"] == "https://console.test/auth/device/token"
@@ -334,6 +339,7 @@ async def test_writeback_reloads_new_credential_from_db(tmp_path):
     db = tmp_path / "opencode.db"
     write_db(db, access="st_old", refresh="rt_old")
     cred = load_credential(db_path=db)
+    assert cred is not None
     assert cred.record_id and cred.db_path
     cred._transport = httpx.MockTransport(refresh_handler())
     assert await cred.refresh() is True
@@ -374,6 +380,7 @@ async def test_writeback_metadata_merge_preserves_unknown_keys(tmp_path):
         con.close()
 
     cred = load_credential(db_path=db)
+    assert cred is not None
     cred._transport = httpx.MockTransport(refresh_handler())
     assert await cred.refresh() is True
 
@@ -466,6 +473,7 @@ def test_hot_db_read_while_writer_holds_lock(tmp_path, journal):
         # writer holds the lock, transaction uncommitted
 
         cred = load_credential(db_path=db)
+        assert cred is not None
         assert cred is not None
         assert cred.access_token == "st_db"  # committed state only
 

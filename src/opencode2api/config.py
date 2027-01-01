@@ -129,6 +129,7 @@ def resolve_config(
         return file_values.get(name)
 
     directory = pick("DIRECTORY")
+    db_raw = pick("DB")
     anonymous = (pick("ANONYMOUS") or "auto").strip().lower()
     if anonymous not in ("auto", "true", "false"):
         raise ValueError(f"ANONYMOUS: expected auto/true/false, got {anonymous!r}")
@@ -136,7 +137,7 @@ def resolve_config(
         host=pick("HOST") or "127.0.0.1",
         port=_int(pick("PORT") or "8310", name="PORT"),
         base_url=pick("BASE_URL") or "https://opencode.ai/inference/openai/v1",
-        db=Path(os.path.expanduser(pick("DB"))) if pick("DB") else None,
+        db=Path(os.path.expanduser(db_raw)) if db_raw else None,
         directory=directory if directory else os.getcwd(),
         user_agent=pick("USER_AGENT") or "opencode/latest/2.7.0/cli",
         client_name=pick("CLIENT_NAME") or "cli",

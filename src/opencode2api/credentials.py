@@ -23,6 +23,8 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import httpx
+
 DEFAULT_DB = Path.home() / ".local" / "share" / "opencode" / "opencode.db"
 ENV_PREFIX = "OPENCODE2API_"
 
@@ -51,7 +53,9 @@ class Credential:
     record_id: str | None = None
     db_path: Path | None = None
     _raw_value: dict | None = field(default=None, repr=False, compare=False)
-    _transport: object | None = field(default=None, repr=False, compare=False)  # test seam
+    _transport: httpx.AsyncBaseTransport | None = field(
+        default=None, repr=False, compare=False
+    )  # test seam
 
     @property
     def expired(self) -> bool:
@@ -72,8 +76,6 @@ class Credential:
         if transport is not None:
             self._transport = transport
         url = self.server.rstrip("/") + "/auth/device/token"
-        import httpx
-
         async with httpx.AsyncClient(timeout=30, transport=self._transport) as c:
             r = await c.post(
                 url,

@@ -6,7 +6,7 @@ import textwrap
 
 import pytest
 
-from opencode2api.config import Config, parse_env_file, resolve_config
+from opencode2api.config import parse_env_file, resolve_config
 
 EMPTY_CLI = {k: None for k in (
     "HOST", "PORT", "BASE_URL", "DB", "DIRECTORY", "USER_AGENT",

@@ -1,0 +1,24 @@
+{
+  "typeCheckingMode": "standard",
+  "include": [
+    "src",
+    "tests",
+    "scripts"
+  ],
+  "reportUnknownVariableType": "none",
+  "reportUnknownMemberType": "none",
+  "reportUnknownArgumentType": "none",
+  "reportUnknownParameterType": "none",
+  "reportUnknownLambdaType": "none",
+  "reportAny": "none",
+  "reportExplicitAny": "none",
+  "reportMissingParameterType": "none",
+  "reportImplicitStringConcatenation": "none",
+  "reportUnusedCallResult": "none",
+  "reportImplicitRelativeImport": "none",
+  "reportPrivateUsage": "none",
+  "reportPrivateLocalImportUsage": "none",
+  "reportOptionalMemberAccess": "none",
+  "reportOptionalSubscript": "none",
+  "reportOptionalOperand": "none"
+}

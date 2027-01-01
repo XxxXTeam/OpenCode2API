@@ -15,6 +15,7 @@ import asyncio
 import gzip
 import json
 import time
+from typing import Any
 
 import httpx
 import pytest
@@ -53,13 +54,13 @@ def _gw() -> Gateway:
     return make_gateway(lambda req: ok_sse_response([]))
 
 
-async def _agg(chunks: list, model: str = "m1", cid: str = "cid") -> dict:
+async def _agg(chunks: list[dict[str, Any]], model: str = "m1", cid: str = "cid") -> dict:
     """Run Gateway._non_stream over a serialized SSE stream, parse the body."""
     r = await _gw()._non_stream(ok_sse_response(chunks), cid, model)
-    return json.loads(r.body)
+    return json.loads(bytes(r.body))
 
 
-def agg_sync(chunks: list) -> dict:
+def agg_sync(chunks: list[dict[str, Any]]) -> dict:
     return asyncio.run(_agg(chunks))
 
 

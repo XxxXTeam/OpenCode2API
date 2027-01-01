@@ -24,7 +24,6 @@ from hypothesis import given, settings, strategies as st
 
 from conftest import (
     error_response,
-    make_client,
     make_credential,
     make_gateway,
     ok_sse_response,

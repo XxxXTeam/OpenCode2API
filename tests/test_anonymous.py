@@ -17,7 +17,6 @@ import httpx
 
 from conftest import (
     done_chunk,
-    error_response,
     make_credential,
     make_gateway,
     ok_sse_response,
@@ -54,10 +53,6 @@ def test_anonymous_credential_shape():
 
 
 # ------------------------------------------------------------- wire headers
-
-
-def _captured_headers(handler_state, i=-1) -> dict:
-    return handler_state["requests"][i]["headers"]
 
 
 def test_anonymous_headers_have_no_org_id():
@@ -253,7 +248,8 @@ def test_retry_after_http_date_parsed():
         "%a, %d %b %Y %H:%M:%S GMT", time.gmtime(time.time() + 3600)
     )
     h2 = httpx.Headers({"retry-after": future})
-    assert 3590 < _retry_after_secs(h2) <= 3600
+    ra = _retry_after_secs(h2)
+    assert ra is not None and 3590 < ra <= 3600
     assert _retry_after_secs(httpx.Headers({})) is None
     assert _retry_after_secs(httpx.Headers({"retry-after": "garbage"})) is None
 

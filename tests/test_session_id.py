@@ -18,7 +18,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from typing import Any
 
 import httpx
 import pytest
@@ -83,7 +82,8 @@ def counter_of(sid: str) -> int:
     return current % 0x1000
 
 
-def drift_mod36(decoded_ms: int, base_ms: int) -> int:
+def drift_mod36(decoded_ms: int | None, base_ms: int | None) -> int:
+    assert decoded_ms is not None and base_ms is not None
     return (decoded_ms - base_ms) % MS36
 
 

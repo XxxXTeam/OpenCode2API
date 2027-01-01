@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Sequence
 from typing import Any
 
 import httpx
@@ -105,7 +106,7 @@ def write_db(
 # ---------------------------------------------------------------- SSE helpers
 
 
-def sse_body(chunks: list[str | dict]) -> str:
+def sse_body(chunks: Sequence[str | dict[str, Any]]) -> str:
     """Serialize chunks the way OpenAI does: `data: <json>` events + [DONE]."""
     out: list[str] = []
     for c in chunks:
@@ -118,7 +119,7 @@ def sse_body(chunks: list[str | dict]) -> str:
     return "\n".join(out)
 
 
-def text_chunk(content: str | None = None, **extra: Any) -> dict:
+def text_chunk(content: str | None = None, **extra: Any) -> dict[str, Any]:
     delta: dict[str, Any] = {"role": "assistant"}
     if content is not None:
         delta["content"] = content
@@ -135,7 +136,7 @@ def done_chunk(usage: dict | None = None) -> dict:
     }
 
 
-def ok_sse_response(chunks: list[str | dict], status: int = 200) -> httpx.Response:
+def ok_sse_response(chunks: Sequence[str | dict[str, Any]], status: int = 200) -> httpx.Response:
     body = sse_body(chunks).encode()
     return httpx.Response(status, headers={"content-type": "text/event-stream"}, content=body, request=httpx.Request("POST", "https://up.test/chat/completions"))
 
@@ -163,22 +164,24 @@ def make_gateway(handler, **kw: Any) -> Gateway:
     return Gateway(client, directory=kw.pop("directory", "."))
 
 
-@pytest.fixture
-def echo_handler():
-    """Default handler: capture requests and answer with a single 'ok' chunk."""
+class EchoHandler:
+    """Default upstream stand-in: capture requests and answer with 'ok'."""
 
-    state: dict[str, Any] = {"requests": []}
+    def __init__(self) -> None:
+        self.state: dict[str, Any] = {"requests": []}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def __call__(self, request: httpx.Request) -> httpx.Response:
         import gzip as _gzip
 
         raw = request.read()
         if request.headers.get("content-encoding") == "gzip":
             raw = _gzip.decompress(raw)
-        state["requests"].append(
+        self.state["requests"].append(
             {"headers": dict(request.headers), "body": json.loads(raw), "url": str(request.url)}
         )
         return ok_sse_response([text_chunk("ok"), done_chunk()])
 
-    handler.state = state
-    return handler
+
+@pytest.fixture
+def echo_handler() -> EchoHandler:
+    return EchoHandler()

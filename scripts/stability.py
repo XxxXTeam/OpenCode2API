@@ -8,6 +8,7 @@ from __future__ import annotations
 import sys
 
 from openai import OpenAI
+from openai.types.chat import ChatCompletionMessageParam
 
 MODEL = "deepseek-v4.1-flash-free"
 QUESTIONS = [
@@ -17,7 +18,7 @@ QUESTIONS = [
     "Name a color. One word.",
     "What was the previous color you named? One word.",
     "Count from 1 to 5, comma separated.",
-    "What is the third number I asked about counting? One digit.",
+    "What was the third number I asked about counting? One digit.",
     "Reply with the word: stable",
     "Spell backwards: stable",
     "Say done. One word.",
@@ -28,23 +29,19 @@ def main() -> None:
     turns = int(sys.argv[1]) if len(sys.argv) > 1 else len(QUESTIONS)
     stream = len(sys.argv) > 2 and sys.argv[2] == "stream"
     client = OpenAI(base_url="http://localhost:8310/v1", api_key="x")
-    hist: list[dict] = []
+    hist: list[ChatCompletionMessageParam] = []
     ok = 0
     for i, q in enumerate(QUESTIONS[:turns]):
         hist.append({"role": "user", "content": q})
+        ans = ""
         if stream:
-            acc = ""
-            r = client.chat.completions.create(
-                model=MODEL, messages=hist, stream=True
-            )
+            r = client.chat.completions.create(model=MODEL, messages=hist, stream=True)
             for chunk in r:
                 if chunk.choices and chunk.choices[0].delta.content:
-                    acc += chunk.choices[0].delta.content
-            ans = acc
+                    ans += chunk.choices[0].delta.content
         else:
-            ans = client.chat.completions.create(model=MODEL, messages=hist).choices[
-                0
-            ].message.content
+            msg = client.chat.completions.create(model=MODEL, messages=hist).choices[0].message
+            ans = msg.content or ""
         hist.append({"role": "assistant", "content": ans})
         status = "ok" if ans.strip() else "EMPTY"
         ok += bool(ans.strip())

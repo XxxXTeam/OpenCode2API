@@ -38,7 +38,7 @@ from conftest import (
     ok_sse_response,
     text_chunk,
 )
-from opencode2api.provider import DEFAULT_UA, InferenceClient, new_session_id
+from opencode2api.provider import DEFAULT_UA, new_session_id
 
 TRACE_RE = re.compile(r"^00-[0-9a-f]{32}-[0-9a-f]{16}-01$")
 B3_RE = re.compile(r"^[0-9a-f]{32}-[0-9a-f]{16}-1-[0-9a-f]{16}$")
@@ -341,7 +341,7 @@ def test_client_body_fuzz_cannot_break_gates(
     body.update() AFTER stream/tools are set — so nothing but the allowed
     keys can reach upstream, R4 (stream:true), R5 (read tool) and R6 (env
     block) always hold, and violations() stays empty."""
-    body: dict[str, Any_] = {"model": "m", "messages": messages, "stream": True}
+    body: dict[str, Any] = {"model": "m", "messages": messages, "stream": True}
     body.update(extra_keys)
     if "messages" not in extra_keys:
         body["messages"] = messages_override

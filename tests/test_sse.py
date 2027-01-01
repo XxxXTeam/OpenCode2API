@@ -47,8 +47,15 @@ DONE = "data: [DONE]\n\n"
 # splits on, yet json.dumps(ensure_ascii=False) leaves them UNescaped —
 # they cut an event mid-line and it is dropped. Excluded from the fuzz
 # alphabet here and frozen as a current-behavior test below.
+# Lone surrogates (category Cs) are excluded too: the upstream wire is
+# always valid UTF-8, so a raw surrogate can never arrive in a real
+# stream — it only broke the test fixture's .encode().
 _wire_text = st.text(
-    alphabet=st.characters(blacklist_characters="\x85\u2028\u2029"), min_size=0, max_size=12
+    alphabet=st.characters(
+        blacklist_categories=("Cs",), blacklist_characters="\x85\u2028\u2029"
+    ),
+    min_size=0,
+    max_size=12,
 )
 
 _json_values = st.recursive(
@@ -232,10 +239,10 @@ def test_unicode_line_boundaries_nel_ls_ps_split_the_wire() -> None:
     for ch in ("\x85", "\u2028", "\u2029"):
         resp = ok_sse_response([{"a": f"x{ch}y"}])
 
-        async def run(resp=resp):
+        async def run_decode(resp=resp):
             return [c async for c in InferenceClient.sse_events(resp)]
 
-        assert asyncio.run(run()) == [], ch
+        assert asyncio.run(run_decode()) == [], ch
     # ensure_ascii=True escaping survives (probe of the workaround)
     resp = httpx.Response(
         200,
