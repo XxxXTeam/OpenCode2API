@@ -14,6 +14,18 @@ uv sync
 uv run opencode2api --port 8310
 ```
 
+## 配置
+
+四层来源,优先级高→低:**命令行参数 > 进程环境变量 > `.env` 文件 > 默认值**。
+
+`.env` 默认找启动目录下的 `./.env`,其次 `~/.config/opencode2api/.env`,
+`--config` / `OPENCODE2API_CONFIG` 可指定路径。全部可配项(带中文注释)见
+[.env.example](.env.example):
+
+```bash
+cp .env.example .env   # 按需取消注释
+```
+
 客户端:
 
 ```python
@@ -27,17 +39,21 @@ r = c.chat.completions.create(
 
 ## 参数
 
-| 参数 | 默认 | 说明 |
-|---|---|---|
-| `--host/--port` | 127.0.0.1:8310 | 监听地址 |
-| `--base-url` | `https://opencode.ai/inference/openai/v1` | 上游 |
-| `--db` | `~/.local/share/opencode/opencode.db` | 凭证来源 |
-| `--directory` | cwd | 写入 `<env>` 的工作目录 |
-| `--user-agent` | `opencode/latest/2.7.0/cli` | 客户端 UA(门禁校验) |
-| `--lite-tools` | off | 只发门禁所需的最小 `read` 工具,替代 11 个官方工具 |
+| 参数 | 环境变量 | 默认 | 说明 |
+|---|---|---|---|
+| `--host/--port` | `OPENCODE2API_HOST/PORT` | 127.0.0.1:8310 | 监听地址 |
+| `--base-url` | `OPENCODE2API_BASE_URL` | `https://opencode.ai/inference/openai/v1` | 上游 |
+| `--db` | `OPENCODE2API_DB` | `~/.local/share/opencode/opencode.db` | 凭证来源 |
+| `--directory` | `OPENCODE2API_DIRECTORY` | cwd | 写入 `<env>` 的工作目录 |
+| `--user-agent` | `OPENCODE2API_USER_AGENT` | `opencode/latest/2.7.0/cli` | 客户端 UA(门禁校验) |
+| `--client-name` | `OPENCODE2API_CLIENT_NAME` | `cli` | `x-opencode-client` 头 |
+| `--lite-tools` | `OPENCODE2API_LITE_TOOLS` | off | 只发门禁所需的最小 `read` 工具 |
+| `--log-level` | `OPENCODE2API_LOG_LEVEL` | `info` | 日志级别 |
+| `--config` | `OPENCODE2API_CONFIG` | `./.env` | 配置文件路径 |
 
-环境变量覆盖凭证:`OPENCODE2API_ACCESS_TOKEN` + `OPENCODE2API_ORG_ID`
-(可选 `OPENCODE2API_PROJECT_ID`、`OPENCODE2API_DB`)。
+凭证(三选一,优先级高→低):`OPENCODE2API_ACCESS_TOKEN` +
+`OPENCODE2API_ORG_ID`(须成对,可选 `OPENCODE2API_PROJECT_ID`)→
+opencode.db 自动读取 → 匿名引导(无登录)。
 
 ## 端点
 
@@ -80,7 +96,8 @@ uv run python scripts/stability.py 6           # 多轮非流式(活体)
 
 ```
 src/opencode2api/
-├── __init__.py        CLI 入口
+├── __init__.py        CLI 入口(解析 CLI → 交给 config 解析)
+├── config.py          四层配置:CLI > env > .env 文件 > 默认值
 ├── credentials.py     opencode.db 凭证读取(拷贝避开写锁)+ env 覆盖 + OAuth 刷新回写
 ├── provider.py        官方协议客户端:头铸造、ses_ ID、gzip、SSE 解码
 ├── system_prompt.py   官方 system prompt 组装(骨架+skills+date+env)
@@ -88,4 +105,6 @@ src/opencode2api/
 └── gateway.py         FastAPI OpenAI 兼容层
 
 tests/                 属性测试(pytest + hypothesis,全离线 MockTransport)
+docs/implicit-rules.md 隐含规矩清单(proven/反例/assumption 全裁定)
+.env.example           全配置项目录(中文注释)
 ```

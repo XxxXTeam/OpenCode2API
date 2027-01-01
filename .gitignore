@@ -12,3 +12,6 @@ wheels/
 # Test tooling caches
 .hypothesis/
 .pytest_cache/
+
+# Local config (template: .env.example)
+.env

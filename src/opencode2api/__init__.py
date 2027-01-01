@@ -1,73 +1,106 @@
 """opencode2api — a standalone OpenAI-compatible gateway that speaks the
 official opencode.ai inference protocol directly.
 
-No opencode installation is required at runtime; the OAuth credential
-(access token + org id) is read from the opencode database when present,
-or supplied via OPENCODE2API_ACCESS_TOKEN / OPENCODE2API_ORG_ID.
+No opencode installation is required at runtime. The credential comes from
+layered config (CLI > env > .env file > defaults): an explicit
+ACCESS_TOKEN/ORG_ID pair, or the opencode database when present.
+
+Run `opencode2api --help`; the full annotated option catalogue lives in
+.env.example.
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
-import os
+from pathlib import Path
 
-from .credentials import load_credential
+from .config import resolve_config
+from .credentials import Credential, load_credential
 from .gateway import Gateway
-from .provider import DEFAULT_BASE_URL, DEFAULT_UA, InferenceClient
+from .provider import InferenceClient
 
 
-def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="opencode2api", description=__doc__)
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8310)
-    parser.add_argument("--base-url", default=os.environ.get("OPENCODE2API_BASE_URL", DEFAULT_BASE_URL))
-    parser.add_argument("--db", default=os.environ.get("OPENCODE2API_DB"), help="opencode.db path")
-    parser.add_argument("--directory", default=os.getcwd(), help="working directory reported in <env>")
-    parser.add_argument("--user-agent", default=os.environ.get("OPENCODE2API_USER_AGENT", DEFAULT_UA))
-    parser.add_argument("--client-name", default="cli")
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="opencode2api", description="OpenAI-compatible gateway for opencode.ai inference"
+    )
+    parser.add_argument("--host", default=None)
+    parser.add_argument("--port", default=None)
+    parser.add_argument("--base-url", default=None)
+    parser.add_argument("--db", default=None, help="opencode.db path")
+    parser.add_argument("--directory", default=None, help="working directory reported in <env>")
+    parser.add_argument("--user-agent", default=None)
+    parser.add_argument("--client-name", default=None)
     parser.add_argument(
         "--lite-tools",
         action="store_true",
+        default=None,
         help="send only the gate-satisfying minimal 'read' tool instead of all 11 official tools",
     )
-    parser.add_argument("--log-level", default="info")
-    args = parser.parse_args(argv)
+    parser.add_argument("--log-level", default=None)
+    parser.add_argument("--config", default=None, help="dotenv config file (default: ./.env)")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = _parser().parse_args(argv)
+    cli = {
+        "HOST": args.host,
+        "PORT": args.port,
+        "BASE_URL": args.base_url,
+        "DB": args.db,
+        "DIRECTORY": args.directory,
+        "USER_AGENT": args.user_agent,
+        "CLIENT_NAME": args.client_name,
+        "LITE_TOOLS": "true" if args.lite_tools else None,
+        "LOG_LEVEL": args.log_level,
+        "ACCESS_TOKEN": None,  # credentials never come from CLI on purpose
+        "ORG_ID": None,
+        "PROJECT_ID": None,
+    }
+    cfg = resolve_config(cli, config_path=Path(args.config) if args.config else None)
 
     logging.basicConfig(
-        level=getattr(logging, args.log_level.upper(), logging.INFO),
+        level=getattr(logging, cfg.log_level.upper(), logging.INFO),
         format="%(asctime)s %(name)s %(levelname)s %(message)s",
     )
     log = logging.getLogger("opencode2api")
+    if cfg.config_path:
+        log.info("config file: %s", cfg.config_path)
 
-    cred = load_credential()
-    from pathlib import Path
-
-    if cred is None:
-        db = Path(args.db) if args.db else None
-        cred = load_credential(db)
+    override = cfg.credential_override()
+    cred: Credential | None = None
+    if override:
+        cred = Credential(
+            access_token=override[0],
+            org_id=override[1],
+            project_id=cfg.project_id,
+        )
+    else:
+        cred = load_credential(cfg.db)
     if cred is None:
         raise SystemExit(
-            "no credential found: set OPENCODE2API_ACCESS_TOKEN and OPENCODE2API_ORG_ID, "
-            "or have an opencode install at ~/.local/share/opencode/opencode.db"
+            "no credential found: set OPENCODE2API_ACCESS_TOKEN and OPENCODE2API_ORG_ID "
+            "(env or .env), or have an opencode install at ~/.local/share/opencode/opencode.db"
         )
     if cred.expired:
-        log.warning("access token looks expired (will retry from db on 401)")
+        log.warning("access token looks expired (will refresh from db/oauth on 401)")
     log.info("credential: org=%s email=%s project=%s", cred.org_id, cred.email, cred.project_id)
 
     client = InferenceClient(
         cred,
-        base_url=args.base_url,
-        user_agent=args.user_agent,
-        client_name=args.client_name,
-        directory=args.directory,
-        full_tools=not args.lite_tools,
+        base_url=cfg.base_url,
+        user_agent=cfg.user_agent,
+        client_name=cfg.client_name,
+        directory=cfg.directory,
+        full_tools=not cfg.lite_tools,
     )
-    gateway = Gateway(client, directory=args.directory)
+    gateway = Gateway(client, directory=cfg.directory)
 
     import uvicorn
 
-    uvicorn.run(gateway.app(), host=args.host, port=args.port, log_level=args.log_level)
+    uvicorn.run(gateway.app(), host=cfg.host, port=cfg.port, log_level=cfg.log_level)
 
 
 if __name__ == "__main__":
