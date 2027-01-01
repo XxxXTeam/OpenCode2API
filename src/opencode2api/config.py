@@ -88,6 +88,7 @@ class Config:
     org_id: str | None
     project_id: str | None
     config_path: Path | None
+    anonymous: str = "auto"  # auto | true | false
 
     def credential_override(self) -> tuple[str, str] | None:
         """(access_token, org_id) when both are configured."""
@@ -128,6 +129,9 @@ def resolve_config(
         return file_values.get(name)
 
     directory = pick("DIRECTORY")
+    anonymous = (pick("ANONYMOUS") or "auto").strip().lower()
+    if anonymous not in ("auto", "true", "false"):
+        raise ValueError(f"ANONYMOUS: expected auto/true/false, got {anonymous!r}")
     return Config(
         host=pick("HOST") or "127.0.0.1",
         port=_int(pick("PORT") or "8310", name="PORT"),
@@ -142,4 +146,5 @@ def resolve_config(
         org_id=pick("ORG_ID") or None,
         project_id=pick("PROJECT_ID") or None,
         config_path=path if (path and path.exists()) else None,
+        anonymous=anonymous,
     )

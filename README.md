@@ -51,9 +51,18 @@ r = c.chat.completions.create(
 | `--log-level` | `OPENCODE2API_LOG_LEVEL` | `info` | 日志级别 |
 | `--config` | `OPENCODE2API_CONFIG` | `./.env` | 配置文件路径 |
 
-凭证(三选一,优先级高→低):`OPENCODE2API_ACCESS_TOKEN` +
+凭证(四选一,优先级高→低):`OPENCODE2API_ACCESS_TOKEN` +
 `OPENCODE2API_ORG_ID`(须成对,可选 `OPENCODE2API_PROJECT_ID`)→
-opencode.db 自动读取 → 匿名引导(无登录)。
+`OPENCODE2API_ANONYMOUS=true` 强制匿名 → opencode.db 自动读取 →
+匿名 public 模式回落(`ANONYMOUS=auto`)。
+
+### 匿名模式(没登录账号)
+
+官方客户端未登录时发 `Authorization: Bearer public`、不发 org-id 头
+(抓包证实,协议细节见 provider-protocol.md §13)。免费模型走**按出口 IP**
+计的匿名配额;耗尽时上游回 429 `FreeUsageLimitError` + `Retry-After`
+(约 60–70 分钟),网关识别大 `Retry-After` 后不再空烧重试,原样上抛:
+非流式带 `Retry-After` 响应头,流式 error 载荷带 `retry_after` 字段。
 
 ## 端点
 

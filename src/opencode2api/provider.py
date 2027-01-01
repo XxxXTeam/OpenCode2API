@@ -126,7 +126,6 @@ class InferenceClient:
             "Content-Type": "application/json",
             "User-Agent": self.user_agent,
             "x-opencode-client": self.client_name,
-            "x-opencode-org-id": self.credential.org_id,
             "x-opencode-session": session_id,
             "x-opencode-session-id": session_id,
             "x-session-affinity": session_id,
@@ -134,6 +133,9 @@ class InferenceClient:
             "traceparent": f"00-{trace}-{span}-01",
             "b3": f"{trace}-{span}-1-{secrets.token_hex(8)}",
         }
+        # anonymous public mode carries no org id at all (capture-verified)
+        if self.credential.org_id:
+            h["x-opencode-org-id"] = self.credential.org_id
         if self.credential.project_id:
             h["x-opencode-project"] = self.credential.project_id
         return h
@@ -144,7 +146,7 @@ class InferenceClient:
                 f"{self.base_url}/models",
                 headers={
                     "Authorization": f"Bearer {self.credential.access_token}",
-                    "x-opencode-org-id": self.credential.org_id,
+                    **({"x-opencode-org-id": self.credential.org_id} if self.credential.org_id else {}),
                     "User-Agent": self.user_agent,
                 },
             )

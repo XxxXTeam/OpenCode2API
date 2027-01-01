@@ -26,6 +26,18 @@ from pathlib import Path
 DEFAULT_DB = Path.home() / ".local" / "share" / "opencode" / "opencode.db"
 ENV_PREFIX = "OPENCODE2API_"
 
+# No-login "public mode": with no credential in the db (and
+# OPENCODE_DISABLE_FREE_MODELS unset) the official client sends
+# `Authorization: Bearer public` and NO x-opencode-org-id header. The free
+# models are served from a per-IP anonymous quota (429 FreeUsageLimitError
+# with Retry-After when the IP's quota is spent).
+ANONYMOUS_TOKEN = "public"
+
+
+def anonymous_credential() -> Credential:
+    """The public-mode credential (no login required)."""
+    return Credential(access_token=ANONYMOUS_TOKEN, org_id="")
+
 
 @dataclass
 class Credential:

@@ -16,7 +16,7 @@ import logging
 from pathlib import Path
 
 from .config import resolve_config
-from .credentials import Credential, load_credential
+from .credentials import Credential, anonymous_credential, load_credential
 from .gateway import Gateway
 from .provider import InferenceClient
 
@@ -71,7 +71,10 @@ def main(argv: list[str] | None = None) -> None:
 
     override = cfg.credential_override()
     cred: Credential | None = None
-    if override:
+    if cfg.anonymous == "true":
+        log.info("anonymous mode forced (OPENCODE2API_ANONYMOUS=true)")
+        cred = anonymous_credential()
+    elif override:
         cred = Credential(
             access_token=override[0],
             org_id=override[1],
@@ -80,13 +83,18 @@ def main(argv: list[str] | None = None) -> None:
     else:
         cred = load_credential(cfg.db)
     if cred is None:
-        raise SystemExit(
-            "no credential found: set OPENCODE2API_ACCESS_TOKEN and OPENCODE2API_ORG_ID "
-            "(env or .env), or have an opencode install at ~/.local/share/opencode/opencode.db"
+        if cfg.anonymous == "false":
+            raise SystemExit(
+                "no credential found: set OPENCODE2API_ACCESS_TOKEN and OPENCODE2API_ORG_ID "
+                "(env or .env), or have an opencode install at ~/.local/share/opencode/opencode.db"
+            )
+        log.warning(
+            "no credential found; anonymous public mode (Bearer public, per-IP free quota)"
         )
+        cred = anonymous_credential()
     if cred.expired:
         log.warning("access token looks expired (will refresh from db/oauth on 401)")
-    log.info("credential: org=%s email=%s project=%s", cred.org_id, cred.email, cred.project_id)
+    log.info("credential: org=%s email=%s project=%s", cred.org_id or "(anonymous)", cred.email, cred.project_id)
 
     client = InferenceClient(
         cred,

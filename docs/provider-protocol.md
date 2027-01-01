@@ -494,3 +494,51 @@ gzip body;网关侧的强校验(经 §3/§4 实验钉死)是 **UA 格式** +
 | websearch oauth 桥 | 189771293 |
 | voice org-id | 186089358 |
 | console usage org-id | 186104952 |
+
+---
+
+## 13. 匿名模式(未登录账号)
+
+活体证据:fresh data dir(`XDG_DATA_HOME=/tmp/oc-anon/data`)+ 无凭证的
+`opencode serve` 挂 mitmproxy 抓包(`/tmp/anon_flows.txt`)。
+
+### 13.1 客户端切换条件
+
+无凭证(db 无 active credential)且 **`OPENCODE_DISABLE_FREE_MODELS` 未设置**
+→ 客户端进入 public 模式(二进制模块区 `s` 标志,dd 抽取核实)。
+
+### 13.2 请求形状
+
+```
+Authorization: Bearer public        ← 字面量,不是 st_ 令牌
+x-opencode-org-id: (缺席)            ← 不是空串,整个头不发
+x-opencode-project: <项目 hash>      ← 照发
+其余同登录态:4 个 session 头、UA、gzip、traceparent、b3
+```
+
+- `GET /models`:只需 `Bearer public`,直接 200。
+- `POST /chat/completions`:过 §4 六门禁即可(R1 的 org-id 由 public
+  豁免 — 无 org 也到达配额检查)。
+
+### 13.3 配额
+
+匿名免费池**按出口 IP** 计。耗尽 → `429 FreeUsageLimitError` +
+`Retry-After`(实测 3713–4331s,逐次变化,是配额退避不是固定窗口):
+
+```json
+{"type":"error","error":{"type":"FreeUsageLimitError","message":"Free usage limit reached. ..."}}
+```
+
+复验(2027-01-01 07:33 GMT,同 IP):public → 429(Retry-After 4184),
+登录 st_ 对照 → 200 —— 机制成立,该 IP 匿名配额当时耗尽。
+
+第三方印证:pi-free-provider 文档同样记载 `Bearer public` + 每 IP 匿名配额
++ Bun TLS 客户端形状门。
+
+### 13.4 网关实现
+
+- `OPENCODE2API_ANONYMOUS`:`auto`(默认,无凭证自动落 public)/
+  `true`(强制)/ `false`(禁用回落)。
+- `org_id` 为空 → 不发 `x-opencode-org-id` 头(chat 与 models 同)。
+- `Retry-After > 30s` 的 429 短路:不再烧 3 次重试,原样上抛
+  (非流式带 `Retry-After` 响应头;流式 error 载荷带 `retry_after`)。

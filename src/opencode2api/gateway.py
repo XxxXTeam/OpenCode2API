@@ -27,6 +27,8 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+import httpx
+
 from .credentials import load_credential
 from .provider import InferenceClient, new_session_id
 from .system_prompt import PromptContext, build_system_prompt
@@ -178,6 +180,7 @@ class Gateway:
             wire_messages = await self.build_messages(messages, model_id)
             session_id = self.session_for(messages)
             chunk_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
+            fail_retry_after: float | None = None
 
             async def open_upstream():
                 """Open the upstream stream with credential refresh + retry.
@@ -189,7 +192,7 @@ class Gateway:
 
                 Returns (response, None) on success or (None, status, text).
                 """
-                nonlocal session_id
+                nonlocal session_id, fail_retry_after
                 for attempt in range(3):
                     if client.credential.expired and client.credential.refresh_token:
                         log.info("credential expired, refreshing via oauth")
@@ -216,12 +219,20 @@ class Gateway:
                         return resp, None
                     text = (await resp.aread()).decode(errors="replace")
                     status = resp.status_code
+                    retry_after = _retry_after_secs(resp.headers)
                     await resp.aclose()
                     retryable = status in (408, 425, 429, 500, 502, 503, 504) or (
                         status == 400 and "Model is unavailable" in text
                     )
                     log.warning("upstream %s (attempt %d): %s", status, attempt + 1, text[:300])
                     if not retryable or attempt == 2:
+                        return None, status, text
+                    if retry_after is not None and retry_after > 30:
+                        # quota-style backoff (e.g. anonymous per-IP free
+                        # pool): retrying in seconds is pointless — surface
+                        # it with Retry-After instead
+                        log.info("upstream asks for %.0fs backoff; surfacing without retry", retry_after)
+                        fail_retry_after = retry_after
                         return None, status, text
                     session_id = new_session_id()
                     await asyncio.sleep(1.0 + attempt)
@@ -231,9 +242,11 @@ class Gateway:
                 opened = await open_upstream()
                 if opened[1] is not None:
                     _, status, text = opened
+                    headers = {"Retry-After": str(int(fail_retry_after))} if fail_retry_after else None
                     return JSONResponse(
                         {"error": _upstream_error(status, text)},
                         status_code=status if status < 500 else 502,
+                        headers=headers,
                     )
                 return await self._non_stream(opened[0], chunk_id, model_id)
 
@@ -241,7 +254,10 @@ class Gateway:
                 opened = await open_upstream()
                 if opened[1] is not None:
                     _, status, text = opened
-                    yield _sse({"error": _upstream_error(status, text)})
+                    err = _upstream_error(status, text)
+                    if fail_retry_after:
+                        err["retry_after"] = int(fail_retry_after)
+                    yield _sse({"error": err})
                     yield "data: [DONE]\n\n"
                     return
                 resp = opened[0]
@@ -314,6 +330,24 @@ class Gateway:
                 **({"usage": usage} if usage else {}),
             }
         )
+
+
+def _retry_after_secs(headers: httpx.Headers) -> float | None:
+    """Retry-After as seconds, accepting both delta-seconds and HTTP-date."""
+    v = headers.get("retry-after")
+    if v is None:
+        return None
+    v = v.strip()
+    try:
+        return float(v)
+    except ValueError:
+        pass
+    try:
+        from email.utils import parsedate_to_datetime
+
+        return max(0.0, parsedate_to_datetime(v).timestamp() - time.time())
+    except Exception:
+        return None
 
 
 def _upstream_error(status: int, text: str) -> dict:

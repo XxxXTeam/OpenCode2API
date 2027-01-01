@@ -60,8 +60,11 @@ def check_request(headers: dict[str, str], body: dict[str, Any]) -> dict[str, st
     h = {k.lower(): v for k, v in headers.items()}
     ok: dict[str, str | bool] = {}
 
-    # 1. Bearer token + org id
-    ok["R1_auth_org"] = h.get("authorization", "").startswith("Bearer ") and bool(h.get("x-opencode-org-id"))
+    # 1. Bearer token + org id (public mode: Bearer public, no org id)
+    auth = h.get("authorization", "")
+    ok["R1_auth_org"] = auth.startswith("Bearer ") and (
+        bool(h.get("x-opencode-org-id")) or auth == "Bearer public"
+    )
 
     # 2. UA shape
     ok["R2_ua"] = bool(UA_RE.match(h.get("user-agent", "")))
